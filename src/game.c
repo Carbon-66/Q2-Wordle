@@ -926,6 +926,10 @@ static int draw_help(int oy) {
     y += help_para("Touch: put a finger on a key, slide to the one you want and lift to type it.", y);
     y += help_para("Return: delete a letter, or go back.", y);
     y += help_para("Hold Return: leave the game.", y) + 14;
+    y += help_head("With a Controller", y);
+    y += help_para("Pair it in System settings, Bluetooth. D-pad or left stick: move round the keyboard. "
+                   "A: press the key. B or X: delete a letter. Y or Menu: Enter. View: the statistics. "
+                   "Xbox button: back (hold it to leave the game).", y) + 14;
     y += help_head("Daily Puzzle", y);
     y += help_para("The same word everyone gets today, fetched from The New York Times over Wi-Fi. "
                    "A new one comes at midnight. Words for the next few days are saved as they come, "
@@ -1158,6 +1162,162 @@ static void help_wheel(int travel) {
     if (ui.help_target < 0) ui.help_target = 0;
 }
 
+/* ---------------------------------------------------------------------------------------------
+ * A Bluetooth controller, through Devices
+ *
+ *   D-pad, left stick   move the highlight: round the keyboard in two dimensions, or a menu;
+ *                       held, it repeats. On How to Play they scroll, as does the right stick.
+ *   A                   Centre: press the key, or pick
+ *   B                   Return: delete a letter, or back
+ *   X                   delete a letter
+ *   Y, Menu             Enter
+ *   LB / RB             the highlight one key back / on, as a click of the wheel
+ *   View                the statistics, or back to the board
+ *   Xbox                Return, pressed by Devices itself (held, it leaves the game) */
+
+#define PAD_ON 20000 /* the stick, as a direction: on past this, off again under PAD_OFF */
+#define PAD_OFF 12000
+#define PAD_DEAD 6000 /* the help's scroll ignores less */
+#define REPEAT_FIRST 360
+#define REPEAT_NEXT 110
+#define PAD_SCROLL 420.0f /* px a second: the D-pad's on How to Play, and a full stick's */
+
+enum { D_UP = 1, D_DOWN = 2, D_LEFT = 4, D_RIGHT = 8 };
+
+static int iabs(int v) { return v < 0 ? -v : v; }
+
+static struct {
+    unsigned btn;
+    int dirs, stick; /* the directions held; the stick's share of them */
+    uint64_t next_rep, scroll_t;
+} pad;
+
+static int key_row(int k) { return k < 10 ? 0 : k < 19 ? 1 : 2; }
+
+/* up or down a row: the key there nearest across */
+static int key_vertical(int k, int dy) {
+    int row = key_row(k) + dy;
+    if (row < 0 || row > 2) return k;
+    int x, y, w, h, best = k, bd = 1 << 30;
+    key_rect(k, &x, &y, &w, &h);
+    int cx = x + w / 2;
+    for (int i = 0; i < NKEYS; ++i) {
+        if (key_row(i) != row) continue;
+        key_rect(i, &x, &y, &w, &h);
+        int d = iabs(x + w / 2 - cx);
+        if (d < bd) bd = d, best = i;
+    }
+    return best;
+}
+
+static int key_horizontal(int k, int dx) { /* along the row, round at its ends */
+    int first = key_row(k) == 0 ? 0 : key_row(k) == 1 ? 10 : 19, n = key_row(k) == 0 ? 10 : key_row(k) == 1 ? 9 : 9;
+    return first + ((k - first + dx) % n + n) % n;
+}
+
+static void pad_move(int dir) {
+    int dx = dir == D_LEFT ? -1 : dir == D_RIGHT ? 1 : 0, dy = dir == D_UP ? -1 : dir == D_DOWN ? 1 : 0;
+    ui.touch_key = -1;
+    switch (ui.screen) {
+    case S_HOME: { /* Daily, Random, then the row of three */
+        int sel = ui.home_sel;
+        if (dy < 0) sel = sel >= 2 ? 1 : 0;
+        else if (dy > 0) sel = sel == 0 ? 1 : sel == 1 ? 3 : sel;
+        else if (sel >= 2) sel = sel + dx < 2 ? 2 : sel + dx > 4 ? 4 : sel + dx;
+        ui.home_sel = sel;
+        break;
+    }
+    case S_FETCH:
+        if (ui.fetch_failed && dy) ui.fetch_sel = ui.fetch_sel + dy < 0 ? 0 : ui.fetch_sel + dy > 2 ? 2 : ui.fetch_sel + dy;
+        break;
+    case S_PLAY:
+        if (ui.stats_over) {
+            if (dx) ui.stats_tab = dx < 0 ? MODE_DAILY : MODE_RANDOM;
+        } else if (!G()->done)
+            ui.cursor = dy ? key_vertical(ui.cursor, dy) : key_horizontal(ui.cursor, dx);
+        break;
+    case S_STATS:
+        if (dx) ui.stats_tab = dx < 0 ? MODE_DAILY : MODE_RANDOM;
+        break;
+    case S_SETTINGS:
+        if (dy) ui.set_sel = ui.set_sel + dy < 0 ? 0 : ui.set_sel + dy > 2 ? 2 : ui.set_sel + dy;
+        break;
+    }
+    ui.dirty = 1;
+}
+
+static void pad_press(unsigned b) {
+    Game *g = G();
+    int playing = ui.screen == S_PLAY && !ui.stats_over && !g->done;
+    ui.touch_key = -1;
+    if (b == P_A) on_centre();
+    else if (b == P_B) on_back();
+    else if (b == P_X && playing) {
+        if (g->ncur && !busy()) type_key(KEY_BACK);
+    } else if ((b == P_Y || b == P_MENU) && playing) type_key(KEY_ENTER);
+    else if (b == P_LB || b == P_RB) {
+        if (ui.screen == S_HELP) help_wheel(b == P_LB ? 50 : -50);
+        else on_wheel(b == P_LB ? -1 : 1);
+    } else if (b == P_VIEW && ui.screen == S_PLAY) {
+        ui.stats_over = !ui.stats_over;
+        ui.stats_tab = ui.mode;
+    }
+    ui.dirty = 1;
+}
+
+/* a report from Devices: the presses since the last, and the directions held */
+static void on_pad(unsigned btn) {
+    unsigned down = btn & ~pad.btn;
+    pad.btn = btn;
+    for (unsigned b = P_A; b <= P_MENU; b <<= 1)
+        if (down & b) pad_press(b);
+    /* the left stick as a direction, with some give so it doesn't flicker at the edge */
+    int st = 0, ax = pad_lx, ay = pad_ly;
+    int on_x = (pad.stick & (D_LEFT | D_RIGHT)) ? PAD_OFF : PAD_ON, on_y = (pad.stick & (D_UP | D_DOWN)) ? PAD_OFF : PAD_ON;
+    if (iabs(ax) > iabs(ay) * 2 / 3 && iabs(ax) > on_x) st |= ax < 0 ? D_LEFT : D_RIGHT;
+    else if (iabs(ay) > on_y) st |= ay < 0 ? D_UP : D_DOWN;
+    pad.stick = st;
+    int dirs = st | (btn & P_UP ? D_UP : 0) | (btn & P_DOWN ? D_DOWN : 0) | (btn & P_LEFT ? D_LEFT : 0) |
+               (btn & P_RIGHT ? D_RIGHT : 0);
+    int fresh = dirs & ~pad.dirs;
+    pad.dirs = dirs;
+    if (ui.screen == S_HELP) return; /* scrolled in pad_tick */
+    for (int d = D_UP; d <= D_RIGHT; d <<= 1)
+        if (fresh & d) {
+            pad_move(d);
+            pad.next_rep = ms_now() + REPEAT_FIRST;
+        }
+}
+
+/* each turn of the loop: a held direction repeats, and How to Play scrolls while one's held */
+static int pad_tick(uint64_t t) {
+    if (ui.screen == S_HELP) {
+        float dt = pad.scroll_t ? (float)(int)(t - pad.scroll_t) / 1000 : 0;
+        pad.scroll_t = t;
+        if (dt > 0.1f) dt = 0.1f;
+        float v = 0;
+        if (pad.btn & P_UP) v -= PAD_SCROLL;
+        if (pad.btn & P_DOWN) v += PAD_SCROLL;
+        int sy = iabs(pad_ly) > iabs(pad_ry) ? pad_ly : pad_ry; /* either stick, by how far it's pushed */
+        if (iabs(sy) > PAD_DEAD) v += PAD_SCROLL * 1.5f * (float)(sy - (sy > 0 ? PAD_DEAD : -PAD_DEAD)) / (32768 - PAD_DEAD);
+        if (v != 0) {
+            help_wheel((int)(-v * dt / 1.2f));
+            return 1;
+        }
+        return 0;
+    }
+    pad.scroll_t = 0;
+    int held = pad.dirs & (D_UP | D_DOWN | D_LEFT | D_RIGHT);
+    if (!held || t < pad.next_rep) return 0;
+    for (int d = D_UP; d <= D_RIGHT; d <<= 1)
+        if (held & d) {
+            pad_move(d);
+            break;
+        }
+    pad.next_rep = t + REPEAT_NEXT;
+    return 1;
+}
+
 static struct {
     int down, x0, y0, y_last, moved;
 } tch;
@@ -1267,8 +1427,10 @@ int game_main(void) {
                 else if (b == K_CENTRE) on_centre();
             } else if (kind == 'w' && ui.screen == S_HELP) help_wheel(a);
             else if (kind == 'w') on_wheel(wheel_steps(a));
+            else if (kind == 'p') on_pad((unsigned)a);
             else if (kind == 't') on_touch(a, b, c);
         }
+        got |= pad_tick(ms_now());
         if (ui.screen == S_FETCH) fetch_poll();
         else if (net_state() == NET_OK) fetch_poll(); /* the days ahead arriving after the game began */
         /* the end: the bounce after a win's reveal, then the stats */

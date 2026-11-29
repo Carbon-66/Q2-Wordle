@@ -18,7 +18,24 @@
 uint64_t now_us(void);
 void present(const uint32_t *frame); /* a VIEW_W x VIEW_H XRGB frame onto the panel */
 int quit_asked(void);
-int next_event(int *kind, int *a, int *b, int *c); /* 'k' (a 1 down/0 up, b code), 't' (a 'd'/'m'/'u', b x, c y), 'w' (a travel) */
+/* 'k' (a 1 down/0 up, b code), 't' (a 'd'/'m'/'u', b x, c y), 'w' (a travel), 'p' (a the controller's buttons) */
+int next_event(int *kind, int *a, int *b, int *c);
+extern int pad_lx, pad_ly, pad_rx, pad_ry; /* the sticks at the last 'p': -32768..32767, y rising down */
+
+/* the controller's buttons, as Devices sends them */
+#define P_A 0x1
+#define P_B 0x2
+#define P_X 0x4
+#define P_Y 0x8
+#define P_LB 0x10
+#define P_RB 0x20
+#define P_VIEW 0x40
+#define P_MENU 0x80
+#define P_XBOX 0x100 /* Devices presses Return for it: not ours */
+#define P_UP 0x800
+#define P_DOWN 0x1000
+#define P_LEFT 0x2000
+#define P_RIGHT 0x4000
 void message(const char *title, const char *body); /* a plain full-screen note */
 extern char app_dir[256];
 

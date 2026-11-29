@@ -27,6 +27,19 @@ CONTROLS
   Hold Return    leave the game (Q2 Pod's own)
 The music keeps playing: Play/Pause and the side buttons stay the player's.
 
+A BLUETOOTH CONTROLLER (through Devices, which the App Store installs with the game)
+  D-pad, left stick   move the highlight round the keyboard, up and down the rows too,
+                      or round a menu; held, it keeps going
+  A                   press the key (pick, in menus)
+  B                   delete a letter; with none to delete, back
+  X                   delete a letter
+  Y, Menu             Enter
+  LB / RB             the highlight one key back / on
+  View                the statistics, and back to the board
+  Xbox button         Return (held, it leaves the game)
+On How to Play the D-pad and either stick scroll the page. Pair the controller in System
+settings -> Bluetooth. Touch, the wheel and Centre keep working alongside it.
+
 SETTINGS
   Hard Mode            hints must be used: a green letter stays where it is, a yellow one must
                        be in the guess (starts from your next game if one is under way)

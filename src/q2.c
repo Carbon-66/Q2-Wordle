@@ -11,6 +11,10 @@
  *   input   text datagrams on /tmp/q2-wordle.input.sock: "k d CODE" / "k u CODE", "t d|m|u X Y" (in
  *           the view's 375 x 320 px) and "w N" (the wheel's raw travel, 200 a turn, rising
  *           anticlockwise). Return held 700 ms is Q2 Pod's: it TERMs the game.
+ *   pad     a Bluetooth controller through Devices (q2-devices, needs=devices): while the game binds
+ *           a datagram socket at /tmp/q2-devices.pad, Devices sends it every report as
+ *           "p BUTTONS LX LY RX RY LT RT" and presses none of the Q2's controls, except the Xbox
+ *           button, which stays Return (held, it leaves the game).
  *   sound   none: no audio=1, so the music plays on and Play/Pause and the side buttons stay the
  *           player's. */
 #include <errno.h>
@@ -33,6 +37,7 @@
 #define VERSION "1.0"
 #define APP_DIR "/mnt/mmc/.wordle"
 #define INPUT_SOCK "/tmp/q2-wordle.input.sock"
+#define PAD_SOCK "/tmp/q2-devices.pad"
 #define LOG_FILE "wordle.log"
 #define FB_W 320 /* the portrait panel */
 #define FB_H 375
@@ -175,11 +180,23 @@ void message(const char *title, const char *body) {
 /* ---------------------------------------------------------------------------------------------
  * Input */
 
-static int sock = -1;
+static int sock = -1, pad_sock = -1;
+int pad_lx, pad_ly, pad_rx, pad_ry;
 
 int next_event(int *kind, int *a, int *b, int *c) {
     char m[64], ch = 0;
     ssize_t n;
+    /* the controller's reports, each one an event, so a quick press and release is never lost */
+    while (pad_sock >= 0 && (n = recv(pad_sock, m, sizeof m - 1, MSG_DONTWAIT)) > 0) {
+        unsigned btn;
+        int lx, ly, rx, ry;
+        m[n] = 0;
+        if (sscanf(m, "p %x %d %d %d %d", &btn, &lx, &ly, &rx, &ry) == 5) {
+            pad_lx = lx, pad_ly = ly, pad_rx = rx, pad_ry = ry;
+            *kind = 'p', *a = (int)btn, *b = *c = 0;
+            return 1;
+        }
+    }
     while (sock >= 0 && (n = recv(sock, m, sizeof m - 1, MSG_DONTWAIT)) > 0) {
         m[n] = 0;
         int x = 0, y = 0;
@@ -209,12 +226,27 @@ static int input_open(void) {
     return sock >= 0 && !bind(sock, (const struct sockaddr *)&addr, sizeof addr);
 }
 
+/* Devices reads the controller for us while this socket is there; without Devices it stays quiet */
+static void pad_open(void) {
+    struct sockaddr_un addr;
+    memset(&addr, 0, sizeof addr);
+    addr.sun_family = AF_UNIX;
+    strcpy(addr.sun_path, PAD_SOCK);
+    pad_sock = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    unlink(PAD_SOCK);
+    if (pad_sock < 0 || bind(pad_sock, (const struct sockaddr *)&addr, sizeof addr)) {
+        fprintf(stderr, "No controller socket at %s (errno %d)\n", PAD_SOCK, errno);
+        if (pad_sock >= 0) close(pad_sock), pad_sock = -1;
+    }
+}
+
 /* ---------------------------------------------------------------------------------------------
  * Start and end */
 
 static void cleanup(void) {
     fb_close();
     if (sock >= 0) close(sock), sock = -1, unlink(INPUT_SOCK);
+    if (pad_sock >= 0) close(pad_sock), pad_sock = -1, unlink(PAD_SOCK); /* Devices drives the Q2 again */
 }
 
 /* /proc/meminfo's MemAvailable in KB; -1 unknown */
@@ -250,6 +282,7 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (!input_open()) fprintf(stderr, "No input socket at %s (errno %d)\n", INPUT_SOCK, errno);
+    pad_open();
     /* If memory runs out, the kernel should end the game, never Q2 Pod (demo) */
     FILE *oom = fopen("/proc/self/oom_score_adj", "w");
     if (oom) fputs("1000", oom), fclose(oom);

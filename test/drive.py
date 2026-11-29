@@ -60,6 +60,7 @@ def stop():
     print('exit status:', status)
     print('panel:', open(os.path.join(card, 'fb.final')).read().strip())
     print('socket left:', os.path.exists(SOCK))
+    print('pad socket left:', os.path.exists(PAD))
 
 def wait_for(cond, secs, what):
     end = time.time() + secs
@@ -101,6 +102,29 @@ def wheel(steps):  # clockwise steps of the highlight: 20 units each, falling cl
     for _ in range(abs(steps)):
         send(f'w {-20 if steps > 0 else 20}', 0.015)
     time.sleep(0.08)
+
+PAD = '/tmp/q2-devices.pad'
+def pad(btn=0, lx=0, ly=0, rx=0, ry=0, p=0.06):  # a report as Devices sends it
+    s.sendto(f'p {btn:x} {lx} {ly} {rx} {ry} 0 0\n'.encode(), PAD)
+    time.sleep(p)
+A, B, X, Y, LB, RB, VIEW, MENU = 0x1, 0x2, 0x4, 0x8, 0x10, 0x20, 0x40, 0x80
+UP, DOWN, LEFT, RIGHT = 0x800, 0x1000, 0x2000, 0x4000
+def press(b, p=0.08):
+    pad(b, p=0.03)
+    pad(0, p=p)
+
+def pad_to(ch):  # the highlight to a key by D-pad, watching where it lands
+    want = ORDER.index(ch)
+    row = lambda k: 0 if k < 10 else 1 if k < 19 else 2
+    for _ in range(30):
+        cur = int(st('cursor'))
+        if cur == want:
+            return
+        if row(cur) != row(want):
+            press(DOWN if row(want) > row(cur) else UP, 0.05)
+        else:
+            press(RIGHT if want > cur else LEFT, 0.05)
+    raise SystemExit(f'FAIL: the D-pad never reached {ch}')
 
 def tap(x, y, p=0.1):
     send(f't d {x} {y}', 0.03)
@@ -258,6 +282,40 @@ elif scenario == 'screens':
     shot('dark_board')
     back(0.1); back(0.1)
     result('screen', st('screen'))
+elif scenario == 'pad':
+    result('pad_socket', os.path.exists(PAD))
+    press(DOWN); result('home_down', st('home_sel'))
+    press(DOWN); press(LEFT); result('home_row', st('home_sel'))
+    press(A, 0.3); result('help_screen', st('screen'))
+    pad(DOWN, p=0.6); pad(0, p=0.4)
+    result('help_scrolled', 1 if int(st('help_y')) > 120 else 0)
+    pad(0, ly=-32767, p=0.5); pad(0, p=0.4)
+    result('help_stick_back', 1 if int(st('help_y')) < 120 else 0)
+    press(B, 0.2); press(UP); press(A, 0.3)  # Random
+    result('mode', st('mode')); result('cursor0', st('cursor'))
+    press(RIGHT); press(RIGHT); result('cursor_e', st('cursor'))
+    press(DOWN); result('cursor_s', st('cursor'))
+    press(DOWN); result('cursor_z', st('cursor'))
+    press(UP); press(UP); result('cursor_back_e', st('cursor'))
+    press(LEFT); press(LEFT); press(LEFT); result('cursor_wrap', st('cursor'))
+    pad(RIGHT, p=0.9); pad(0, p=0.1); result('held_moves', st('cursor'))  # repeats: more than one key
+    press(LB); result('lb', st('cursor'))
+    for ch in 'slat':
+        pad_to(ch); press(A)
+    press(X); result('ncur_after_x', st('ncur'))
+    pad_to('t'); press(A); pad_to('e'); press(A)
+    shot('typed')
+    press(Y); time.sleep(2.2); result('rows1', st('rows'))
+    for ch in 'crane':
+        pad_to(ch); press(A)
+    result('cursor_jumped', st('cursor'))
+    press(MENU); time.sleep(4.0)
+    result('done', st('done')); result('stats_over', st('stats_over')); shot('stats')
+    press(RIGHT); press(LEFT)
+    press(VIEW, 0.2); result('view_closed', st('stats_over'))
+    press(VIEW, 0.2); result('view_open', st('stats_over'))
+    press(B, 0.2); press(B, 0.2); result('screen_home', st('screen'))
+    pad(0, p=0.1)  # a disconnect: all zeros
 elif scenario == 'touch':
     wheel(1); centre(0.3)
     send('t d %d %d' % key_centre('q'), 0.05)

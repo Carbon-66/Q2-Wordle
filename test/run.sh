@@ -29,6 +29,8 @@ run offline
 run cached
 run screens
 run touch
+run pad
+grep -q "^pad socket left: False" test/out/pad.log || fail "pad: the controller socket left behind"
 run skew DRIVE_HTTP=1 DRIVE_SKEW_DAYS=2
 cp test/out/daily.log test/out/daily-file.log
 run daily DRIVE_HTTP=1
@@ -52,4 +54,15 @@ run daily DRIVE_HTTP=1
 [ "$(res screens help_small)" = 12 ] && [ "$(res screens help_eased)" = 1 ] || fail "help: smooth wheel scroll"
 [ "$(res screens dark)" = 1 ] && [ "$(res screens screen)" = 0 ] || fail "screens"
 [ "$(res touch ncur)" = 1 ] && [ "$(res touch ncur_board)" = 1 ] && [ "$(res touch screen)" = 0 ] || fail "touch"
+[ "$(res pad pad_socket)" = True ] && [ "$(res pad home_down)" = 1 ] && [ "$(res pad home_row)" = 2 ] &&
+    [ "$(res pad help_screen)" = 4 ] && [ "$(res pad help_scrolled)" = 1 ] && [ "$(res pad help_stick_back)" = 1 ] ||
+    fail "pad: menus and How to Play"
+[ "$(res pad mode)" = 1 ] && [ "$(res pad cursor_e)" = 2 ] && [ "$(res pad cursor_s)" = 11 ] &&
+    [ "$(res pad cursor_z)" = 20 ] && [ "$(res pad cursor_back_e)" = 2 ] && [ "$(res pad cursor_wrap)" = 9 ] ||
+    fail "pad: the keyboard's highlight"
+[ "$(res pad held_moves)" != 0 ] || fail "pad: a held direction repeats" # one press from P would land on Q (0)
+[ "$(res pad ncur_after_x)" = 3 ] && [ "$(res pad rows1)" = 1 ] && [ "$(res pad cursor_jumped)" = 19 ] &&
+    [ "$(res pad done)" = 1 ] && [ "$(res pad stats_over)" = 1 ] || fail "pad: a game by controller"
+[ "$(res pad view_closed)" = 0 ] && [ "$(res pad view_open)" = 1 ] && [ "$(res pad screen_home)" = 0 ] ||
+    fail "pad: View and B"
 echo "all ok"

@@ -10,6 +10,23 @@ The board, the keyboard's colours and the rules (duplicate letters, hard mode) f
 game. The input is built for the Q2: the wheel moves a highlight round the keyboard and Centre
 types the highlighted key. You can also slide a finger to a key and lift to type it.
 
+A Bluetooth controller works through [Devices](https://github.com/DiamondBond/q2-devices)
+(`needs=devices` in `q2app`, so the App Store installs it with the game). While the game runs it
+binds `/tmp/q2-devices.pad`, and Devices sends it each controller report there instead of
+pressing the Q2's controls. The Xbox button is the one exception: Devices still presses Return
+for it, so holding it leaves the game.
+
+| Controller | Does |
+| --- | --- |
+| D-pad, left stick | Move the highlight round the keyboard (rows too) or a menu; held, it repeats. Scrolls How to Play, as the right stick does |
+| A | Centre: press the key, pick |
+| B | Return: delete a letter, or back |
+| X | Delete a letter |
+| Y, Menu | Enter |
+| LB / RB | The highlight one key back / on |
+| View | The statistics, and back to the board |
+| Xbox | Return, pressed by Devices (held, it leaves the game) |
+
 The player's guide (install, controls, settings) is [card/README.txt](card/README.txt), copied into
 the card folder as `README.txt`.
 
@@ -59,7 +76,7 @@ the error page offers Try Again or a Random Word.
 
 | Path | What it is |
 | --- | --- |
-| `src/q2.c` | The platform: the portrait panel, Q2 Pod's input datagrams, the log, `main()` (Vortex's) |
+| `src/q2.c` | The platform: the portrait panel, Q2 Pod's input datagrams, the controller's from Devices, the log, `main()` (Vortex's) |
 | `src/game.c` | Screens, input, animations, saves, statistics and the loop |
 | `src/logic.c` | Scoring a guess, the word lists' lookups, hard mode's checks |
 | `src/net.c` | Today's word over libcurl, on a thread |
