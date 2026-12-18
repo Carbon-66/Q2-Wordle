@@ -65,4 +65,7 @@ run daily DRIVE_HTTP=1
     [ "$(res pad done)" = 1 ] && [ "$(res pad stats_over)" = 1 ] || fail "pad: a game by controller"
 [ "$(res pad view_closed)" = 0 ] && [ "$(res pad view_open)" = 1 ] && [ "$(res pad screen_home)" = 0 ] ||
     fail "pad: View and B"
+sh test/crash.sh > test/out/crash.log 2>&1
+grep -q "^crash: signal 11 while fetching file:///nonexistent/" test/out/crash.log || fail "crash: no crash line in the log"
+echo "crash: ok"
 echo "all ok"

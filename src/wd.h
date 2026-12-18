@@ -87,6 +87,7 @@ int net_ahead(int i, char word[6], int *number, char date[11]); /* the days afte
 int net_finished(void);
 void net_cancel(void);
 void net_shutdown(void);
+const char *net_doing(void); /* the address being fetched, for a crash report; 0 none yet */
 
 /* sine and cosine for the animations, close enough to the eye, and no libm */
 static inline float wsin(float x) {

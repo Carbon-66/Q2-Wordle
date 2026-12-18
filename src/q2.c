@@ -34,7 +34,7 @@
 
 #include "wd.h"
 
-#define VERSION "1.0"
+#define VERSION "1.2"
 #define APP_DIR "/mnt/mmc/.wordle"
 #define INPUT_SOCK "/tmp/q2-wordle.input.sock"
 #define PAD_SOCK "/tmp/q2-devices.pad"
@@ -243,6 +243,18 @@ static void pad_open(void) {
 /* ---------------------------------------------------------------------------------------------
  * Start and end */
 
+/* a crash: what was happening goes in the log, the panel goes back to Q2 Pod, and we go */
+static void on_crash(int sig) {
+    char line[300];
+    const char *what = net_doing();
+    int n = snprintf(line, sizeof line, "crash: signal %d%s%s\n", sig, what ? " while fetching " : "", what ? what : "");
+    if (n > 0) write(1, line, (size_t)n);
+    if (fbd.open && fbd.var[5] != fbd.y0) fbd.var[5] = fbd.y0, ioctl(fbd.fd, FBIOPAN_DISPLAY, fbd.var);
+    unlink(INPUT_SOCK);
+    unlink(PAD_SOCK);
+    _exit(128 + sig);
+}
+
 static void cleanup(void) {
     fb_close();
     if (sock >= 0) close(sock), sock = -1, unlink(INPUT_SOCK);
@@ -265,6 +277,10 @@ int main(int argc, char **argv) {
     signal(SIGINT, on_term);
     signal(SIGHUP, on_term);
     signal(SIGPIPE, SIG_IGN);
+    signal(SIGSEGV, on_crash);
+    signal(SIGBUS, on_crash);
+    signal(SIGILL, on_crash);
+    signal(SIGFPE, on_crash);
 
     snprintf(app_dir, sizeof app_dir, "%s", argv[0]);
     char *slash = strrchr(app_dir, '/');

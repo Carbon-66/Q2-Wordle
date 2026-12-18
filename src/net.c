@@ -24,7 +24,7 @@
 int pthread_timedjoin_np(pthread_t, void **, const struct timespec *);
 
 #define URL_BASE "https://www.nytimes.com/svc/wordle/v2/"
-#define USER_AGENT "Q2-Wordle/1.0 (Shanling Q2, Q2 Pod card game)"
+#define USER_AGENT "Q2-Wordle/1.2 (Shanling Q2, Q2 Pod card game)"
 #define REPLY_MAX 16384
 #define AHEAD 7 /* days after today fetched for the cache */
 
@@ -91,12 +91,16 @@ static int load_curl(void) {
         return 0;
     }
     /* libcurl has loaded its OpenSSL: these find it, by either soname */
-    void *s = dlopen("libssl.so.1.1", RTLD_NOW);
-    if (!s) s = dlopen("libssl.so.3", RTLD_NOW);
-    if (s) {
-        cu.ctx_param = (void *(*)(void *))dlsym(s, "SSL_CTX_get0_param");
-        cu.param_flags = (int (*)(void *, unsigned long))dlsym(s, "X509_VERIFY_PARAM_set_flags");
-    }
+    /* OpenSSL's functions from the one libcurl itself loaded (a handle's dlsym searches what it
+     * depends on). Opening libssl by name could find another version still on the rootfs: Q2 Pod
+     * 2.0 rebuilt its libraries, and giving one version's SSL_CTX to another's functions crashed
+     * the iPod Classic: Collection store the same way. Not found (libcurl built on another TLS
+     * library): certificate dates get checked. */
+    cu.ctx_param = (void *(*)(void *))dlsym(h, "SSL_CTX_get0_param");
+    cu.param_flags = (int (*)(void *, unsigned long))dlsym(h, "X509_VERIFY_PARAM_set_flags");
+    if (!cu.ctx_param || !cu.param_flags) cu.ctx_param = 0, cu.param_flags = 0;
+    const char *(*version)(void) = (const char *(*)(void))dlsym(h, "curl_version");
+    if (version) printf("net: %s\n", version());
     printf("net: libcurl loaded%s\n", cu.ctx_param && cu.param_flags ? ", certificate dates unchecked" : "");
     cu.loaded = 1;
     return 1;
@@ -162,6 +166,11 @@ static int json_field(const char *body, const char *key, char *out, int max) {
     return n > 0;
 }
 
+/* what the network thread was doing, for the crash line in the log */
+static char crash_url[200];
+static volatile int crash_set;
+const char *net_doing(void) { return crash_set ? crash_url : 0; }
+
 /* 0 ok, else nt.err says why */
 static int fetch(int y, int m, int d, Day *out) {
     char url[200], ca[300];
@@ -169,6 +178,7 @@ static int fetch(int y, int m, int d, Day *out) {
     snprintf(url, sizeof url, "%s%04d-%02d-%02d.json", base ? base : URL_BASE, y, m, d);
     snprintf(ca, sizeof ca, "%s/cacert.pem", app_dir);
     if (access(ca, 0)) snprintf(ca, sizeof ca, "/etc/scrobble-ca.pem");
+    crash_set = 0, memcpy(crash_url, url, sizeof crash_url), crash_set = 1;
 
     static Reply r;
     memset(&r, 0, sizeof r);

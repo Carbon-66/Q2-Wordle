@@ -58,6 +58,11 @@ endpoint is unofficial and may change. `src/net.c` fetches it on a thread:
 - **libcurl** is the rootfs's own copy, the one Q2 Pod's scrobbling, lyrics and radio use. The
   game opens it with `dlopen` instead of linking it, so a firmware without it loses only the
   Daily.
+- **OpenSSL** is reached through libcurl's own handle (`dlsym` on it searches what it depends on),
+  for the two functions that skip certificate dates. So it is always the OpenSSL libcurl loaded. Q2
+  Pod 2.0 rebuilt its libraries; opening `libssl.so.1.1` by name could find an older copy still on
+  the rootfs, and mixing the two versions crashes on the first request. The log records libcurl's
+  version line, and a crash writes `crash: signal N while fetching <address>` before the game quits.
 - **Certificates** are checked against `cacert.pem` in the card folder, falling back to the
   firmware's `/etc/scrobble-ca.pem`. Certificate dates aren't checked, the same as Q2 Pod's
   `tls_untimed`, so a Q2 whose clock was never set can still connect.
